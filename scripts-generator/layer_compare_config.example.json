@@ -1,0 +1,22 @@
+{
+  "sample_size": 100,
+  "output_path": "/Volumes/my_catalog/etl/validation/samples",
+  "layers": {
+    "raw":   "my_catalog.raw.{name}",
+    "stage": "my_catalog.stage.{name}",
+    "cnfz":  "my_catalog.cnfz.{name}"
+  },
+  "tables": [
+    {"name": "table_01", "key_columns": ["id"]},
+    {"name": "table_02", "key_columns": "id", "sample_size": 1000},
+    {
+      "name": "table_03",
+      "key_columns": ["order_id", "line_no"],
+      "compare_columns": ["qty", "price"],
+      "layers": {
+        "raw":   "SELECT l.order_id, l.line_no, l.qty, l.price FROM my_catalog.raw.order_line l JOIN my_catalog.raw.orders o ON o.order_id = l.order_id",
+        "stage": "SELECT l.order_id, l.line_no, l.qty, l.price FROM my_catalog.stage.order_line l JOIN my_catalog.stage.orders o ON o.order_id = l.order_id"
+      }
+    }
+  ]
+}

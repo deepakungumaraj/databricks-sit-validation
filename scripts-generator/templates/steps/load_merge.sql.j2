@@ -3,7 +3,7 @@
 MERGE INTO {{ tgt_fqn }} AS t
 USING (
   SELECT {{ col_select }}
-    FROM {{ src_fqn }}
+    FROM {{ src_ref }}
    WHERE {{ wm.slice(watermark_column) }}
 ) AS s
 ON {{ pk_join }}

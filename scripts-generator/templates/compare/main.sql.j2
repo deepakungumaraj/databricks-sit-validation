@@ -1,0 +1,37 @@
+-- GENERATED FILE: do not edit. Source: config/tables.yaml
+-- Layer comparison for {{ name }}: {{ layers | map(attribute='name') | join(' > ') }}
+-- Sample: {{ sample_size }} keys, taken from '{{ layers[0].name }}' in hash order (same keys on every run)
+-- Output: {{ out_dir }}/<layer>/ and {{ out_dir }}/_compare/
+--         CSV with header; Spark writes a part-*.csv file inside each folder. Re-running overwrites.
+
+-- 1. Pick the sample keys
+CREATE OR REPLACE TEMP VIEW {{ keys_view }} AS
+SELECT {{ pk_list }}
+  FROM {{ layers[0].ref }}
+ WHERE {{ pk_not_null }}
+ GROUP BY {{ pk_list }}
+ ORDER BY xxhash64({{ pk_list }})
+ LIMIT {{ sample_size }};
+
+{% for l in layers %}
+-- {{ loop.index + 1 }}. Dump the sampled rows from {{ l.name }}
+INSERT OVERWRITE DIRECTORY '{{ out_dir }}/{{ l.name }}'
+USING CSV OPTIONS (header 'true')
+SELECT /*+ REPARTITION(1) */ t.*
+  FROM {{ l.ref }} AS t
+  LEFT SEMI JOIN {{ keys_view }} AS k ON {{ keys_join('t', 'k') }};
+
+{% endfor %}
+-- {{ layers | length + 2 }}. Side-by-side comparison: one row per sampled key
+--    <layer>_rows     = how many rows that key has in the layer (0 = missing, >1 = duplicates)
+{% if has_hash %}
+--    <a>_eq_<b>       = true when the compared columns match between the two layers
+{% else %}
+--    (no compare_columns set for this table, so only presence/row counts are compared)
+{% endif %}
+INSERT OVERWRITE DIRECTORY '{{ out_dir }}/_compare'
+USING CSV OPTIONS (header 'true')
+SELECT /*+ REPARTITION(1) */
+       {{ compare_select }}
+  FROM {{ keys_view }} AS k
+{{ compare_joins }};

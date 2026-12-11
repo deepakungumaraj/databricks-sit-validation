@@ -18,6 +18,13 @@ defaults:
   variants:
     validate: keys_present            # keys_present | row_hash | none
   params: {}                          # free-form values for your own templates / inline steps
+  compare:                            # used by generate_compare.py only
+    sample_size: 100                  # keys sampled per table (taken from the first layer)
+    output_path: /Volumes/my_catalog/etl/validation/samples   # PLACEHOLDER: a UC volume or other writable path
+    layers:                           # compared in this order; first layer supplies the sample
+      - {name: raw,   catalog: my_catalog, schema: raw}
+      - {name: stage, catalog: my_catalog, schema: stage}
+      - {name: cnfz,  catalog: my_catalog, schema: cnfz}
 
 tables:
   # Default behaviour: timestamp watermark, all columns (schemas match)
@@ -38,6 +45,8 @@ tables:
     source_name: src_table_03
     watermark_column: modified_ts
     columns: [order_id, line_no, qty, price, modified_ts]
+    compare_columns: [qty, price]     # columns whose values must match across layers (optional)
+    compare: {sample_size: 500}       # per-table override
     variants: {validate: none}
 
   # Different step sequence: inline custom SQL inserted before closing

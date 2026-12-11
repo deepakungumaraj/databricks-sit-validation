@@ -30,9 +30,20 @@ def merge(defaults, table):
     return ctx
 
 
+def read_query(table, key):
+    """Return the SQL in queries/<table>/<key>.sql wrapped as a sub-select, or None if there is no such file."""
+    f = ROOT / "queries" / table / f"{key}.sql"
+    if not f.exists():
+        return None
+    sql = f.read_text(encoding="utf-8").strip().rstrip(";").strip()
+    return "(\n" + textwrap.indent(sql, "  ") + "\n)" if sql else None
+
+
 def derive(ctx):
     name, pk, cols = ctx["name"], ctx.get("pk", []), ctx.get("columns")
-    ctx["src_fqn"] = f"{ctx['catalog']}.{ctx['source_schema']}.{ctx.get('source_name', name)}"
+    # "table" may really be a query: queries/<table>/source.sql overrides the plain source table
+    ctx["src_ref"] = read_query(name, "source") or \
+        f"{ctx['catalog']}.{ctx['source_schema']}.{ctx.get('source_name', name)}"
     ctx["tgt_fqn"] = f"{ctx['catalog']}.{ctx['target_schema']}.{name}"
     ctx["control_table"] = f"{ctx['catalog']}.{ctx['etl_schema']}.{ctx['control_table_name']}"
     ctx["watermark_table"] = f"{ctx['catalog']}.{ctx['etl_schema']}.{ctx['watermark_table_name']}"
