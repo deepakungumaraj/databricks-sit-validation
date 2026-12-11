@@ -8,7 +8,7 @@
   },
   "tables": [
     {"name": "table_01", "key_columns": ["id"]},
-    {"name": "table_02", "key_columns": "id", "sample_size": 1000},
+    {"name": "table_02", "key_columns": "id", "compare_columns": [], "sample_size": 1000},
     {
       "name": "table_03",
       "key_columns": ["order_id", "line_no"],

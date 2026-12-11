@@ -12,7 +12,7 @@ dbutils.widgets.text("key_columns", "")       # comma separated, e.g. order_id,l
 dbutils.widgets.text("raw", "")               # table name (catalog.schema.table) or a one-line SQL query
 dbutils.widgets.text("stage", "")
 dbutils.widgets.text("cnfz", "")
-dbutils.widgets.text("compare_columns", "")   # optional: columns whose values must match across layers
+dbutils.widgets.text("compare_columns", "")   # optional, comma separated; empty = compare every column the layers share
 dbutils.widgets.text("sample_size", "100")    # number of keys to sample
 dbutils.widgets.text("output_path", "")       # folder to write CSVs to, e.g. /Volumes/my_catalog/etl/validation/samples
 dbutils.widgets.text("config_path", "")       # optional .json file for several tables / long queries; replaces the widgets above
@@ -162,8 +162,18 @@ def compare_table(t):
         for actual, canon in zip(kcols[l], keys):
             if actual != canon:
                 dfs[l] = dfs[l].withColumnRenamed(actual, canon)
-    # Resolved after the rename, so a compared column that is also a key uses its final name
-    ccols = {l: resolve(df, t["compare"], l) if t["compare"] else [] for l, df in dfs.items()}
+    # Columns to compare. An explicit list is used as given. An empty list or null means every column that all
+    # layers have (matched by name, ignoring case), except the keys. Resolved after the rename above.
+    all_cols = {l: {c.lower() for c in df.columns} for l, df in dfs.items()}
+    key_lower = {k.lower() for k in keys}
+    if t["compare"]:
+        cmp_names = t["compare"]
+        not_compared = []
+    else:
+        shared = set.intersection(*all_cols.values()) - key_lower
+        cmp_names = [c for c in dfs[names[0]].columns if c.lower() in shared]
+        not_compared = sorted(set.union(*all_cols.values()) - set.intersection(*all_cols.values()) - key_lower)
+    ccols = {l: resolve(df, cmp_names, l) for l, df in dfs.items()}
 
     # 1. Repeatable sample: keys of the first layer, in hash order. Pulled to the driver so every layer sees the same keys.
     first = dfs[names[0]]
@@ -180,13 +190,13 @@ def compare_table(t):
         sampled = dfs[l].join(sample, keys, "left_semi")
         write_csv(csv_safe(sampled), f"{out}/{name}", f"{name}_{l}.csv")
         aggs = [F.count(F.lit(1)).alias(f"{l}_rows")]
-        if t["compare"]:
+        if cmp_names:
             hashed = [F.coalesce(as_text(sampled, c), F.lit("<NULL>")) for c in ccols[l]]
             aggs.append(F.max(F.xxhash64(*hashed)).alias(f"{l}_hash"))
         cmp_df = cmp_df.join(sampled.groupBy(*[F.col(q(k)) for k in keys]).agg(*aggs), keys, "left")
 
     # 3. Side-by-side comparison, one row per sampled key
-    pairs = list(itertools.combinations(names, 2)) if t["compare"] else []
+    pairs = list(itertools.combinations(names, 2)) if cmp_names else []
     cmp_df = cmp_df.select(
         *[F.col(q(k)) for k in keys],
         *[F.coalesce(F.col(f"{l}_rows"), F.lit(0)).alias(f"{l}_rows") for l in names],
@@ -198,7 +208,8 @@ def compare_table(t):
     pdf = pd.DataFrame([{**{k: str(r[k]) for k in keys}, **{c: r[c] for c in cmp_df.columns if c not in keys}}
                         for r in result_rows])
 
-    summary = {"table": name, "sampled_keys": len(pdf)}
+    summary = {"table": name, "sampled_keys": len(pdf), "columns_compared": len(cmp_names),
+               "columns_not_shared": ", ".join(not_compared)}
     problem = pd.Series(False, index=pdf.index)
     for l in names:
         summary[f"{l}_missing"] = int((pdf[f"{l}_rows"] == 0).sum())
